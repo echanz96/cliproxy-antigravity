@@ -33,6 +33,18 @@ only require editing the CLIProxyAPI `config.yaml`.
   panels that encrypt with the userAgent (e.g. CPAMP) are readable. The CPA
   native panel keeps working unchanged.
 
-## 3. Nothing else
+## 3. Print-mode process cap (`concurrency.go`, `config.go`, `plugin.go`, `agy.go`)
+
+- Print mode spawns one `agy -p` process per request (the process exits when
+  the turn ends). `max_concurrent_processes` bounds how many may run at once:
+  `0` = auto (count of enabled, signed-in agy accounts), `-1` = unlimited,
+  `>0` = explicit.
+- While saturated, requests are refused with a retryable HTTP 429
+  `transient_rate_limit` (`Retry-After` 2s). CLIProxyAPI then cools that
+  credential/model and fails over to another provider serving the same model
+  name. Refusals are logged as `print-process capacity reached (n/limit busy)`.
+- ACP mode is unaffected (resident processes already reuse sessions).
+
+## 4. Nothing else
 
 Upstream behavior, config defaults, and release tooling are unchanged.

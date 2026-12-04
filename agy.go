@@ -1422,6 +1422,11 @@ func executeNonStream(req rpcExecutorRequest) (executorResponse, error) {
 		}, nil
 	}
 
+	// LOCAL PATCH: bound concurrent print-mode agy processes.
+	if err := acquirePrintSlot(); err != nil {
+		return executorResponse{}, err
+	}
+	defer releasePrintSlot()
 	run, err := prepareAgyExecution(req)
 	if err != nil {
 		return executorResponse{}, err

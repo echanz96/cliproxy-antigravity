@@ -302,6 +302,7 @@ The prompt is piped directly to `agy`'s standard input rather than passed as a c
 | `mode` | `print` | Execution mode: `print` (default, spawns `agy -p` per request) or `acp` (keeps a resident `agy acp` process per enabled account home, reuses matching sessions by transcript fingerprint to hit Antigravity's prompt cache, and supports `input_audio`, `video_url`, and `file` attachments). Requests carrying a `conversation_id` stay on `print` mode. |
 | `conv_debug_file` | empty | Optional JSONL log file path for troubleshooting ACP session lookup/store fingerprints (contains message excerpts; enable only during short debugging sessions). |
 | `accounts_dir` | empty | Directory holding one agy home per account. Accounts added from the panel go here (`~/.agy-accounts` when empty). See [Multiple accounts](#multiple-accounts). |
+| `max_concurrent_processes` | `0` | Cap on concurrent **print-mode** `agy` processes. `0` = auto (number of enabled, signed-in agy accounts), `-1` = unlimited, `>0` = explicit cap. When every slot is busy the request is refused with a retryable HTTP 429 `transient_rate_limit`, so CLIProxyAPI cools that credential/model and fails over to another provider serving the same model name. Each print process handles exactly one turn and exits. |
 
 ### Model aliases
 

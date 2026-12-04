@@ -62,6 +62,8 @@ const (
 	errorCodeRequestScoped = "request_scoped"
 	// errorCodeModelNotFound cools only the requested model as unsupported.
 	errorCodeModelNotFound = "model_not_found"
+	// errorCodeTransientRateLimit cools only the reporting model until RetryAfterSeconds.
+	errorCodeTransientRateLimit = "transient_rate_limit"
 )
 
 type envelopeError struct {
@@ -271,6 +273,7 @@ func handleMethod(method string, request []byte) ([]byte, error) {
 			return nil, pError("invalid_config", err.Error(), 400)
 		}
 		setConfig(cfg)
+		configurePrintLimiter(cfg)
 		// The host only sends the plugin's own config section, so this is a best guess until a
 		// request carrying the host's auth-dir arrives (see rememberAuthDir).
 		if currentAuthDir() == "" {
@@ -370,18 +373,24 @@ func handleMethod(method string, request []byte) ([]byte, error) {
 			mergeHeaders(headers, limitHeaders(cfg, opts.NativeModel))
 			return okEnvelope(executorStreamResponse{Headers: headers})
 		}
+		// LOCAL PATCH: bound concurrent print-mode agy processes.
+		if err := acquirePrintSlot(); err != nil {
+			return nil, err
+		}
 		run, err := prepareAgyExecution(req)
 		if err != nil {
+			releasePrintSlot()
 			return nil, err
 		}
 		if err := checkModelLimits(run.cfg, run.opts.NativeModel); err != nil {
+			releasePrintSlot()
 			if run.cleanup != nil {
 				run.cleanup()
 			}
 			return nil, err
 		}
 		run.opts.OutputFormat = "stream-json"
-		safeGo("executeStream", func() { executeStream(req, run) })
+		safeGo("executeStream", func() { defer releasePrintSlot(); executeStream(req, run) })
 		headers := http.Header{"Content-Type": []string{"text/event-stream"}}
 		if run.session.NativeID != "" {
 			if id := run.session.clientID(); id != "" {

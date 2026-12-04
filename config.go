@@ -38,6 +38,9 @@ type pluginConfig struct {
 	// ModelAliases maps a client-requested model name to the model sent to agy.
 	// Parsed from the nested YAML map "model_aliases:".
 	ModelAliases map[string]string
+	// MaxConcurrentProcesses caps concurrent print-mode agy processes.
+	// 0 = auto (number of enabled accounts), -1 = unlimited, >0 = explicit.
+	MaxConcurrentProcesses int
 }
 
 func defaultConfig() pluginConfig {
@@ -451,6 +454,12 @@ func parsePluginConfig(raw []byte) (pluginConfig, error) {
 				return pluginConfig{}, fmt.Errorf("line %d: mode must be acp or print", lineNo+1)
 			}
 			cfg.Mode = mode
+		case "max_concurrent_processes":
+			n, err := strconv.Atoi(value)
+			if err != nil || n < -1 {
+				return pluginConfig{}, fmt.Errorf("line %d: max_concurrent_processes must be -1 (unlimited), 0 (auto = enabled accounts), or a positive integer", lineNo+1)
+			}
+			cfg.MaxConcurrentProcesses = n
 		case "conv_debug_file":
 			cfg.ConvDebugFile = expandHome(value)
 		case "accounts_dir":
