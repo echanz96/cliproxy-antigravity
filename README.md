@@ -304,26 +304,6 @@ The prompt is piped directly to `agy`'s standard input rather than passed as a c
 | `accounts_dir` | empty | Directory holding one agy home per account. Accounts added from the panel go here (`~/.agy-accounts` when empty). See [Multiple accounts](#multiple-accounts). |
 | `max_concurrent_processes` | `0` | Cap on concurrent **print-mode** `agy` processes. `0` = auto (number of enabled, signed-in agy accounts), `-1` = unlimited, `>0` = explicit cap. When every slot is busy the request is refused with a retryable HTTP 429 `transient_rate_limit`, so CLIProxyAPI cools that credential/model and fails over to another provider serving the same model name. Each print process handles exactly one turn and exits. |
 
-### Model aliases
-
-Map client-requested model names to the model actually sent to `agy` (for
-example after Antigravity retires a slug). Aliases are applied before catalog
-lookup, so an existing `agy models` listing cannot override the redirect.
-
-```yaml
-plugins:
-  configs:
-    cliproxy-antigravity:
-      model_aliases:
-        gemini-3.8-flash: gemini-4-hydrogen
-        gemini-3.8-flash-high: gemini-4-hydrogen-high
-```
-
-Only requests that reach this plugin are affected; other CLIProxyAPI upstreams
-serving the same name are untouched. Set `AGY_PLUGIN_MODEL_DEBUG=1` in the
-CLIProxyAPI process environment to log `request → resolved` lines to
-`/tmp/agy-plugin-model-debug.log` when troubleshooting.
-
 ### Usage limits
 
 Antigravity groups models (for example *Gemini Models* and *Claude and GPT models*) and gives every group a weekly limit and a 5-hour limit. With `limits_tracking` enabled the plugin reads them from `agy /usage` and surfaces them in three places:

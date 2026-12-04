@@ -1,29 +1,26 @@
 # Local changes in this fork
 
-This fork tracks `adeebahmad01/cliproxy-antigravity` and adds three local
-patch sets. They are intentionally small so the fork can be rebased onto
-upstream easily. Each change is marked with `LOCAL PATCH` in the source.
+This fork tracks `adeebahmad01/cliproxy-antigravity` and adds two local patch
+sets. They are intentionally small so the fork can be rebased onto upstream
+easily. Each change is marked with `LOCAL PATCH` in the source.
 
-## 1. Config-driven model aliases (`config.go`, `agy.go`)
+Model-name mapping (retired Agy slugs → current models) is **not** patched
+here: configure it with CLIProxyAPI's native `oauth.model-alias` channel named
+after the plugin provider key:
 
-- New plugin config option `model_aliases`, a nested YAML map from the
-  client-requested model name to the model sent to `agy`:
+```yaml
+oauth:
+  model-alias:
+    agy:
+      - name: gemini-4-hydrogen
+        alias: gemini-3.8-flash
+```
 
-  ```yaml
-  model_aliases:
-    gemini-3.8-flash: gemini-4-hydrogen
-  ```
+That applies to every `type: agy` credential, before the request reaches the
+plugin. (Per-credential aliases may also be set in the auth file's
+`model_aliases` field.)
 
-- Applied in `resolveNativeModelWithDiscovery` **before** catalog lookup, so a
-  stale `agy models` listing cannot override the redirect.
-- Optional diagnostics: set `AGY_PLUGIN_MODEL_DEBUG=1` in the CLIProxyAPI
-  process environment to append `request=… clean=… resolved=…` lines to
-  `/tmp/agy-plugin-model-debug.log`.
-
-Use this instead of hard-coding retired model names, so future model changes
-only require editing the CLIProxyAPI `config.yaml`.
-
-## 2. Accounts page compatibility with CPAMP / path prefixes (`accounts_page.html`)
+## 1. Accounts page compatibility with CPAMP / path prefixes (`accounts_page.html`)
 
 - API calls are prefixed with the reverse-proxy base path inferred from the
   page URL (works when CLIProxyAPI is served under e.g. `/cpa`).
@@ -33,7 +30,7 @@ only require editing the CLIProxyAPI `config.yaml`.
   panels that encrypt with the userAgent (e.g. CPAMP) are readable. The CPA
   native panel keeps working unchanged.
 
-## 3. Print-mode process cap (`concurrency.go`, `config.go`, `plugin.go`, `agy.go`)
+## 2. Print-mode process cap (`concurrency.go`, `config.go`, `plugin.go`, `agy.go`)
 
 - Print mode spawns one `agy -p` process per request (the process exits when
   the turn ends). `max_concurrent_processes` bounds how many may run at once:
@@ -45,6 +42,6 @@ only require editing the CLIProxyAPI `config.yaml`.
   name. Refusals are logged as `print-process capacity reached (n/limit busy)`.
 - ACP mode is unaffected (resident processes already reuse sessions).
 
-## 4. Nothing else
+## 3. Nothing else
 
 Upstream behavior, config defaults, and release tooling are unchanged.

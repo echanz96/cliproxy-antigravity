@@ -35,9 +35,6 @@ type pluginConfig struct {
 	// AccountHome is the HOME given to agy for the account selected by CLIProxyAPI.
 	// It comes from the "home" field of the agy auth file, never from the plugin YAML.
 	AccountHome string
-	// ModelAliases maps a client-requested model name to the model sent to agy.
-	// Parsed from the nested YAML map "model_aliases:".
-	ModelAliases map[string]string
 	// MaxConcurrentProcesses caps concurrent print-mode agy processes.
 	// 0 = auto (number of enabled accounts), -1 = unlimited, >0 = explicit.
 	MaxConcurrentProcesses int
@@ -53,7 +50,6 @@ func defaultConfig() pluginConfig {
 		MaxPromptAction:         promptActionStage,
 		StreamKeepaliveInterval: defaultStreamKeepalive,
 		Mode:                    modePrint,
-		ModelAliases:            map[string]string{},
 	}
 }
 
@@ -318,19 +314,8 @@ func parsePluginConfig(raw []byte) (pluginConfig, error) {
 		return cfg, nil
 	}
 
-	// LOCAL PATCH: model_aliases is a nested YAML map:
-	//
-	//	model_aliases:
-	//	  gemini-3.8-flash: gemini-4-hydrogen
-	//
-	// Track the section by indentation; entries are raw names (hyphens must NOT
-	// be normalized the way config keys are).
-	aliasSectionIndent := -1
-
-	for lineNo, rawLine := range strings.Split(string(raw), "\n") {
-		withoutComment := stripYAMLComment(rawLine)
-		indent := len(withoutComment) - len(strings.TrimLeft(withoutComment, " \t"))
-		line := strings.TrimSpace(withoutComment)
+	for lineNo, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(stripYAMLComment(line))
 		if line == "" || strings.HasPrefix(line, "---") {
 			continue
 		}
@@ -338,27 +323,9 @@ func parsePluginConfig(raw []byte) (pluginConfig, error) {
 		if idx < 0 {
 			continue
 		}
-		rawKey := strings.TrimSpace(line[:idx])
+		key := normalizeConfigKey(strings.TrimSpace(line[:idx]))
 		value := strings.TrimSpace(line[idx+1:])
-
-		if aliasSectionIndent >= 0 {
-			if indent > aliasSectionIndent {
-				from := strings.TrimSpace(unquoteYAMLScalar(rawKey))
-				to := strings.TrimSpace(unquoteYAMLScalar(value))
-				if from != "" && to != "" && to != "~" && to != "null" {
-					cfg.ModelAliases[strings.ToLower(from)] = to
-				}
-				continue
-			}
-			aliasSectionIndent = -1
-		}
-
-		key := normalizeConfigKey(rawKey)
 		if value == "" { // nested mapping such as store:
-			switch key {
-			case "model_aliases", "model_alias", "model_redirects":
-				aliasSectionIndent = indent
-			}
 			continue
 		}
 		value = unquoteYAMLScalar(value)
