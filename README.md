@@ -303,6 +303,26 @@ The prompt is piped directly to `agy`'s standard input rather than passed as a c
 | `conv_debug_file` | empty | Optional JSONL log file path for troubleshooting ACP session lookup/store fingerprints (contains message excerpts; enable only during short debugging sessions). |
 | `accounts_dir` | empty | Directory holding one agy home per account. Accounts added from the panel go here (`~/.agy-accounts` when empty). See [Multiple accounts](#multiple-accounts). |
 
+### Model aliases
+
+Map client-requested model names to the model actually sent to `agy` (for
+example after Antigravity retires a slug). Aliases are applied before catalog
+lookup, so an existing `agy models` listing cannot override the redirect.
+
+```yaml
+plugins:
+  configs:
+    cliproxy-antigravity:
+      model_aliases:
+        gemini-3.8-flash: gemini-4-hydrogen
+        gemini-3.8-flash-high: gemini-4-hydrogen-high
+```
+
+Only requests that reach this plugin are affected; other CLIProxyAPI upstreams
+serving the same name are untouched. Set `AGY_PLUGIN_MODEL_DEBUG=1` in the
+CLIProxyAPI process environment to log `request → resolved` lines to
+`/tmp/agy-plugin-model-debug.log` when troubleshooting.
+
 ### Usage limits
 
 Antigravity groups models (for example *Gemini Models* and *Claude and GPT models*) and gives every group a weekly limit and a 5-hour limit. With `limits_tracking` enabled the plugin reads them from `agy /usage` and surfaces them in three places:

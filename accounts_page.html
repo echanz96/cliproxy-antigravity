@@ -82,7 +82,7 @@
   <div id="accessNote" class="panel hidden">
     <h2>Connect to CLIProxyAPI</h2>
     <p>Account details and controls are available from the Antigravity accounts sidebar after signing in to the management panel.</p>
-    <a href="/management.html" target="_top">Open the management panel</a>
+    <a id="panelLink" href="/management.html" target="_top">Open the management panel</a>
   </div>
 
   <div id="addPanel" class="panel hidden">
@@ -136,6 +136,18 @@
   const parentOrigin = window.parent !== window
     ? new URLSearchParams(location.hash.slice(1)).get('agy-panel')
     : null;
+  // LOCAL PATCH: support any reverse-proxy path prefix (e.g. /cpa). The page is
+  // served at <base>/v0/resource/plugins/cliproxy-antigravity/accounts, so the
+  // CPA base is everything before "/v0/".
+  const CPA_BASE = (() => {
+    const i = location.pathname.indexOf('/v0/');
+    return i > 0 ? location.pathname.slice(0, i) : '';
+  })();
+  // LOCAL PATCH: allow a key supplied via ?agy-key=... (same-origin dashboards
+  // such as CPAMP that don't store the CPA panel key).
+  const URL_KEY = new URLSearchParams(location.search).get('agy-key') || '';
+  // LOCAL PATCH: keep the panel link under the reverse-proxy path prefix.
+  try { $('panelLink').setAttribute('href', CPA_BASE + '/management.html'); } catch (_) {}
   let login = null;
   let copyTimer = null;
   let report = null;
@@ -149,34 +161,60 @@
   $('privacyToggle').checked = hideEmail;
 
   // Compatibility for same-origin panels with "remember password" enabled.
+  // LOCAL PATCH: some panels (e.g. CPAMP) use the userAgent in the salt even
+  // for the enc::v2:: format, so return every candidate decryption and let the
+  // caller pick the one that parses.
+  function deobfuscateCandidates(raw) {
+    if (!raw) return [];
+    const legacy = raw.startsWith(LEGACY_ENC_PREFIX);
+    if (!legacy && !raw.startsWith(ENC_PREFIX)) return [raw];
+    const payload = raw.slice((legacy ? LEGACY_ENC_PREFIX : ENC_PREFIX).length);
+    const salts = [
+      `cli-proxy-api-webui::secure-storage|${location.host}`,
+      `cli-proxy-api-webui::secure-storage|${location.host}|${navigator.userAgent}`,
+    ];
+    const out = [];
+    let bin;
+    try { bin = atob(payload); } catch (_) { return out; }
+    for (const saltStr of salts) {
+      const salt = new TextEncoder().encode(saltStr);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i) ^ salt[i % salt.length];
+      out.push(new TextDecoder().decode(bytes));
+    }
+    return out;
+  }
   function deobfuscate(raw) {
     if (!raw) return raw;
-    const legacy = raw.startsWith(LEGACY_ENC_PREFIX);
-    if (!legacy && !raw.startsWith(ENC_PREFIX)) return raw;
-    const salt = new TextEncoder().encode(
-      `cli-proxy-api-webui::secure-storage|${location.host}${legacy ? '|' + navigator.userAgent : ''}`);
-    const bin = atob(raw.slice((legacy ? LEGACY_ENC_PREFIX : ENC_PREFIX).length));
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i) ^ salt[i % salt.length];
-    return new TextDecoder().decode(bytes);
+    const candidates = deobfuscateCandidates(raw);
+    // Prefer a candidate that looks like JSON, else the first.
+    for (const c of candidates) {
+      try { JSON.parse(c); return c; } catch (_) {}
+    }
+    return candidates[0] ?? raw;
   }
   function panelKey() {
+    // LOCAL PATCH: explicit ?agy-key= from the URL wins (CPAMP and other
+    // dashboards that don't use the CPA panel's storage format).
+    if (URL_KEY) return URL_KEY;
     try {
-      const raw = deobfuscate(localStorage.getItem(AUTH_STORE));
-      if (raw) {
-        const parsed = JSON.parse(raw);
+      for (const raw of deobfuscateCandidates(localStorage.getItem(AUTH_STORE))) {
+        if (!raw) continue;
+        let parsed;
+        try { parsed = JSON.parse(raw); } catch (_) { continue; }
         const data = parsed.state || parsed;
-        if (data.apiBase && new URL(data.apiBase).origin !== location.origin) return '';
+        if (data.apiBase && new URL(data.apiBase).origin !== location.origin) continue;
         if (typeof data.managementKey === 'string' && data.managementKey) return data.managementKey;
       }
     } catch (_) {}
     try {
-      const legacy = deobfuscate(localStorage.getItem('managementKey'));
-      if (legacy) {
+      for (const raw of deobfuscateCandidates(localStorage.getItem('managementKey'))) {
+        if (!raw) continue;
         try {
-          const value = JSON.parse(legacy);
-          return typeof value === 'string' ? value : '';
-        } catch (_) { return legacy; }
+          const value = JSON.parse(raw);
+          if (typeof value === 'string' && value) return value;
+          if (value && typeof value.managementKey === 'string' && value.managementKey) return value.managementKey;
+        } catch (_) { if (raw) return raw; }
       }
     } catch (_) {}
     return '';
@@ -215,7 +253,9 @@
   async function directRequest(method, path, body) {
     const key = panelKey();
     if (!key) throw requestError(401);
-    const res = await fetch(path, {
+    // LOCAL PATCH: prefix API calls with the reverse-proxy base path.
+    const url = CPA_BASE + path;
+    const res = await fetch(url, {
       method,
       cache: 'no-store',
       headers: { 'Authorization': 'Bearer ' + key, ...(body ? { 'Content-Type': 'application/json' } : {}) },

@@ -701,6 +701,22 @@ func resolveNativeModel(model string, cfg pluginConfig) string {
 	return resolveNativeModelWithDiscovery(model, cfg, true)
 }
 
+// debugModelResolution appends model-resolution lines to a file when
+// AGY_PLUGIN_MODEL_DEBUG=1 in the host process environment.
+func debugModelResolution(requested, clean, resolved string) {
+	if os.Getenv("AGY_PLUGIN_MODEL_DEBUG") != "1" {
+		return
+	}
+	f, err := os.OpenFile("/tmp/agy-plugin-model-debug.log", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "request=%s clean=%s resolved=%s\n", requested, clean, resolved)
+}
+
+// LOCAL PATCH: alias redirect is applied before catalog lookup so an existing
+// model listing (agy models still returning a retired slug) cannot override it.
 func resolveNativeModelWithDiscovery(model string, cfg pluginConfig, discover bool) string {
 	cleanModel := strings.TrimSpace(model)
 	cleanModel = strings.TrimPrefix(cleanModel, "antigravity/")
@@ -708,6 +724,15 @@ func resolveNativeModelWithDiscovery(model string, cfg pluginConfig, discover bo
 
 	if cleanModel == "" || cleanModel == "default" {
 		return ""
+	}
+
+	// LOCAL PATCH: config-driven model alias (model_aliases in plugin config).
+	if alias, ok := cfg.ModelAliases[strings.ToLower(cleanModel)]; ok && strings.TrimSpace(alias) != "" {
+		alias = strings.TrimSpace(alias)
+		alias = strings.TrimPrefix(alias, "antigravity/")
+		alias = strings.TrimPrefix(alias, "agy/")
+		debugModelResolution(model, cleanModel, alias)
+		return alias
 	}
 
 	var nativeByID map[string]string
